@@ -1,7 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import datetime as dt
-from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text
+from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text, filing_docs
 
 
 def test_clamp_never_exceeds_pilot_rules():
@@ -113,3 +113,18 @@ def test_filing_text_starts_at_the_first_item():
     t = filing_text(html)
     assert t.startswith("Item 2.02") and "Revenue rose 12%" in t and "<p>" not in t
     assert filing_text("<p>nothing here</p>") == ""
+
+
+def test_press_release_text_is_kept_even_without_an_item_heading():
+    html = "<html><body><h1>Acme Reports Record Quarter</h1><p>Revenue rose 12% to $4.1 billion and the board raised guidance.</p></body></html>"
+    assert filing_text(html, require_item=False).startswith("Acme Reports Record Quarter")
+    assert filing_text(html) == ""
+
+
+def test_filing_page_links_split_into_main_document_and_press_release():
+    page = ('<a href="/ix?doc=/Archives/edgar/data/1/000/tm1_8k.htm">8-K</a><a href="/Archives/edgar/data/1/000/tm1_ex2-3.htm">x</a>'
+            '<a href="/Archives/edgar/data/1/000/tm1_ex99-1.htm">pr</a><a href="/Archives/edgar/data/1/000/0001-26-000001-index.htm">i</a>'
+            '<a href="/Archives/edgar/data/1/000/pic.jpg">img</a>')
+    main, press = filing_docs(page)
+    assert main.endswith("tm1_8k.htm") and press.endswith("tm1_ex99-1.htm")
+    assert filing_docs("<p>none</p>") == (None, None)
