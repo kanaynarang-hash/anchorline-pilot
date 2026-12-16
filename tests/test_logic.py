@@ -141,3 +141,24 @@ def test_no_new_buys_after_the_pilot_window_or_in_the_last_hour_of_its_final_day
     assert no_new_buys("2026-12-18", "2026-12-18", 50)           # last hour of the last day
     assert not no_new_buys("2026-12-18", "2026-12-18", 200)      # earlier on the last day
     assert no_new_buys("2026-12-18", "2026-12-21", 390)          # after the window
+
+
+def test_forged_auth_headers_with_lookalike_domains_are_rejected():
+    frm = "Karthik <squad_1@pg27.mesaschool.co>"
+    for bad in ("mx; dkim=pass header.i=@mesaschool.co.evil.com",
+                "mx; spf=pass smtp.mailfrom=x@notmesaschool.co",
+                "mx; spf=pass smtp.mailfrom=bounce@mesaschool.co.evil.com",
+                "mx; dmarc=pass header.from=mesaschool.co.evil.com",
+                "mx; dkim=pass header.d=notmesaschool.co"):
+        assert not sender_ok(frm, bad), bad
+    for good in ("mx; dkim=pass header.i=@pg27.mesaschool.co header.s=g",
+                 "mx; dkim=pass header.i=squad_1@pg27.mesaschool.co",
+                 "mx; dkim=pass header.d=mesaschool.co",
+                 "mx; spf=pass smtp.mailfrom=squad_1@pg27.mesaschool.co",
+                 "mx; dmarc=pass (p=NONE) header.from=pg27.mesaschool.co"):
+        assert sender_ok(frm, good), good
+
+
+def test_leftover_positions_are_closed_out_on_any_day_after_the_pilot_ends():
+    assert closing_out("2026-12-18", "2026-12-21", 390)
+    assert not closing_out("2026-12-18", "2026-12-17", 5)
