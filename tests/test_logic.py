@@ -1,7 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import datetime as dt
-from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text, filing_docs, as_obj
+from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text, filing_docs, as_obj, no_new_buys
 
 
 def test_clamp_never_exceeds_pilot_rules():
@@ -134,3 +134,10 @@ def test_model_reply_that_is_a_bare_list_still_reads_as_decisions():
     assert as_obj([{"id": "1"}]) == {"decisions": [{"id": "1"}]}
     assert as_obj({"decisions": []}) == {"decisions": []}
     assert as_obj("oops") == {}
+
+
+def test_no_new_buys_after_the_pilot_window_or_in_the_last_hour_of_its_final_day():
+    assert not no_new_buys("2026-12-18", "2026-12-16", 300)      # normal day: buying allowed
+    assert no_new_buys("2026-12-18", "2026-12-18", 50)           # last hour of the last day
+    assert not no_new_buys("2026-12-18", "2026-12-18", 200)      # earlier on the last day
+    assert no_new_buys("2026-12-18", "2026-12-21", 390)          # after the window
