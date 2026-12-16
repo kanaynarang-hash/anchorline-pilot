@@ -4,6 +4,7 @@ import email
 import email.utils
 import imaplib
 import json
+from logic import as_obj
 import os
 import smtplib
 import http.client
@@ -83,7 +84,7 @@ def llm(system, user, max_tokens=1500):
     if txt.startswith("```"):
         txt = txt.strip("`").split("\n", 1)[1].rsplit("```", 1)[0]
     u = r.get("usage") or {}  # BYOK keys report cost under upstream_inference_cost
-    return json.loads(txt), float(u.get("cost") or (u.get("cost_details") or {}).get("upstream_inference_cost") or 0)
+    return as_obj(json.loads(txt)), float(u.get("cost") or (u.get("cost_details") or {}).get("upstream_inference_cost") or 0)
 
 
 # ---------- database (Neon Postgres over HTTPS; floats and text only) ----------
