@@ -1,7 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import datetime as dt
-from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01
+from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out
 
 
 def test_clamp_never_exceeds_pilot_rules():
@@ -68,3 +68,15 @@ def test_real_workspace_mail_is_accepted():
 
 def test_confidence_is_always_between_0_and_1():
     assert clamp01(85) == 1.0 and clamp01(-3) == 0.0 and clamp01("high") == 0.0 and clamp01("0.7") == 0.7
+
+
+def test_spf_pass_for_the_school_domain_is_accepted_but_not_for_others():
+    ok = "Karthik <squad_1@pg27.mesaschool.co>"
+    assert sender_ok(ok, "mx.google.com; spf=pass (google.com: domain of squad_1@pg27.mesaschool.co designates 1.2.3.4) smtp.mailfrom=squad_1@pg27.mesaschool.co")
+    assert not sender_ok(ok, "mx.google.com; spf=pass smtp.mailfrom=bot@attacker.com")
+
+
+def test_everything_is_closed_out_in_the_last_45_minutes_of_the_final_day_only():
+    assert closing_out("2026-12-18", "2026-12-18", 40)
+    assert not closing_out("2026-12-18", "2026-12-18", 120)
+    assert not closing_out("2026-12-18", "2026-12-17", 10)
