@@ -52,6 +52,22 @@ def _http(url, headers=None, body=None, method=None, timeout=30, tries=8):
         time.sleep(0.5)
 
 
+def sec_get(url, tries=4):
+    """Text from sec.gov. The SEC blocks callers that do not name a contact, so it is read from SEC_CONTACT; unset -> None (filings off)."""
+    who = os.environ.get("SEC_CONTACT")
+    if not who:
+        return None
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "AnchorlinePilot " + who, "Accept-Encoding": "identity", "Connection": "close"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read().decode("utf-8", "replace")
+        except (http.client.IncompleteRead, urllib.error.URLError, TimeoutError, ConnectionError):
+            if i == tries - 1:
+                raise
+            time.sleep(0.5)
+
+
 def alp(path, body=None, method=None, data=False, tries=8):
     base = DATA_URL if data else PAPER_URL
     return _http(base + path, {"APCA-API-KEY-ID": E("ALPACA_KEY"), "APCA-API-SECRET-KEY": E("ALPACA_SECRET")}, body, method, tries=tries)
