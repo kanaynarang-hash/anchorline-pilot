@@ -53,16 +53,23 @@ def _http(url, headers=None, body=None, method=None, timeout=30, tries=8):
         time.sleep(0.5)
 
 
-def sec_get(url, tries=6):
-    """Text from sec.gov. The SEC blocks callers that do not name a contact, so it is read from SEC_CONTACT; unset -> None (filings off)."""
+def sec_get(url, tries=2, deadline=None):
+    """Text from sec.gov. The SEC blocks callers that do not name a contact, so it is read from SEC_CONTACT; unset -> None (filings off).
+    Only sec.gov hosts are fetched (the contact goes with the request), and a deadline keeps a slow SEC from eating the tick."""
     who = os.environ.get("SEC_CONTACT")
     if not who:
         return None
+    if urllib.parse.urlparse(url).netloc not in ("www.sec.gov", "data.sec.gov") or not url.startswith("https://"):
+        raise ValueError("not a sec.gov address")
     for i in range(tries):
+        if deadline and time.time() > deadline:
+            raise TimeoutError("SEC time budget used up")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "AnchorlinePilot " + who, "Accept-Encoding": "identity", "Connection": "close"})
-            with urllib.request.urlopen(req, timeout=20) as r:
+            with urllib.request.urlopen(req, timeout=8) as r:
                 return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError:
+            raise  # 403/404/429 will not improve by hammering the SEC
         except (http.client.IncompleteRead, urllib.error.URLError, TimeoutError, ConnectionError):
             if i == tries - 1:
                 raise
