@@ -78,3 +78,28 @@ def exit_reason(entry_day, today, trading_days, max_hold_days, unrealized):
 def closing_out(pilot_end, today, minutes_to_close, window=45):
     """On the last pilot day, sell everything near the close so every trade is completed before the pilot ends."""
     return today == pilot_end and minutes_to_close <= window
+
+
+def parse_8k_feed(xml_text, tickers):
+    """SEC 'latest 8-K' Atom feed -> one record per listed filer. tickers maps CIK (int) -> symbol."""
+    import html as _h
+    out, seen = [], set()
+    for e in re.findall(r"<entry>(.*?)</entry>", xml_text or "", re.S):
+        t = re.search(r"<title[^>]*>\s*8-K[^-<]*-\s*(.*?)\s*\((\d{4,10})\)\s*\(Filer\)", e, re.S)
+        acc = re.search(r"AccNo:(?:</b>|&lt;/b&gt;)\s*(\d{10}-\d{2}-\d{6})", e)
+        link = re.search(r'<link[^>]*href="([^"]+)"', e)
+        if not (t and acc and link) or acc.group(1) in seen or int(t.group(2)) not in tickers:
+            continue
+        seen.add(acc.group(1))
+        when = re.search(r"<updated>(.*?)</updated>", e)
+        out.append({"acc": acc.group(1), "name": _h.unescape(t.group(1)), "symbol": tickers[int(t.group(2))],
+                    "items": re.findall(r"Item\s+(\d\.\d{2})", _h.unescape(e)), "url": link.group(1), "time": when.group(1) if when else ""})
+    return out
+
+
+def filing_text(html_text, limit=1500):
+    """Plain text of a filing body, starting at its first 'Item x.xx' (skips the boilerplate cover page)."""
+    import html as _h
+    t = _h.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_text or "")))
+    m = re.search(r"Item\s+\d\.\d{2}", t)
+    return t[m.start():m.start() + limit].strip() if m else ""
