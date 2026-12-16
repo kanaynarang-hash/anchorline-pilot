@@ -1,0 +1,15 @@
+name: restart-test
+on:
+  push:
+    paths:
+      - ".github/workflows/restart-test.yml"
+permissions:
+  actions: write
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the tick workflow the same way the loop does at its end
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tick.yml --repo "${{ github.repository }}" && echo "dispatched ok"
