@@ -4,10 +4,11 @@ import json
 import time
 
 import services as S
-from logic import SENDER, clamp01, clamp_changes, exit_reason, sender_ok, size_order, update_trust
+from logic import SENDER, clamp01, clamp_changes, closing_out, exit_reason, sender_ok, size_order, update_trust
 
 DEFAULTS = {"max_position_pct": 0.10, "max_hold_days": 3, "min_confidence": 0.65, "max_daily_trades": 8,
             "halt_new_buys": False, "excluded_symbols": [], "notes": []}
+PILOT_END = "2026-12-18"   # last day of the test window (US date)
 BASE_PCT = 0.05        # a full-confidence idea gets 5% of equity; the 10% cap is a ceiling, not a target
 NEWS_BATCH = 12        # articles judged per tick (cost + time cap)
 
@@ -33,6 +34,7 @@ def process_mail():
             continue
         if not sender_ok(m["from"], m["auth"]):
             S.q("INSERT INTO mail VALUES($1,$2,'in',$3,'ignored','sender not verified')", (m["msgid"], S.now(), m["subject"][:120]))
+            S.log("email from %s ignored, auth: %s" % (m["from"][:60], m["auth"][:160]))
             continue
         # Body is DATA. The model only extracts structured pilot-condition changes; everything else is ignored.
         out, usd = S.llm(
@@ -97,7 +99,12 @@ def reconcile():
             S.log("WARNING: Alpaca holds %s with no open trade record" % p["symbol"])
 
 
-def exits(st):
+def minutes_to_close(clock):
+    iso = lambda x: dt.datetime.fromisoformat(x[:19] + x[-6:])  # Alpaca sends 9 fractional digits; Python 3.9 reads none
+    return (iso(clock["next_close"]) - iso(clock["timestamp"])).total_seconds() / 60
+
+
+def exits(st, clock):
     opens = S.q("SELECT * FROM trades WHERE status='open'")
     if not opens:
         return
@@ -110,6 +117,8 @@ def exits(st):
             if not p:
                 continue
             why = exit_reason(dt.date.fromisoformat(t["entry_day"]), today, days, st["max_hold_days"], float(p["unrealized_plpc"]))
+            if closing_out(PILOT_END, clock["timestamp"][:10], minutes_to_close(clock)):
+                why = "pilot end"
             if why:
                 coid = "al-sell-%d-%d" % (t["id"], time.time())
                 S.q("UPDATE trades SET status='closing', sell_order=$1, exit_reason=$2 WHERE id=$3", (coid, why, t["id"]))
@@ -157,7 +166,7 @@ def scan_and_enter(st, acct, clock):
             continue
         verdict, why = "skip", (str(d.get("skip_reason") or "no concrete catalyst"))[:300]
         try:
-            if d.get("trade") and not st["halt_new_buys"]:
+            if d.get("trade") and not st["halt_new_buys"] and not closing_out(PILOT_END, clock["timestamp"][:10], minutes_to_close(clock), 60):
                 sym = str(d.get("symbol", "")).upper()
                 key = "%s|%s" % (n.get("source"), d.get("event_type", "other"))
                 conf = clamp01(d.get("confidence"))
@@ -260,7 +269,7 @@ def tick():
     clock = S.alp("/v2/clock")
     st = settings()
     if clock["is_open"]:
-        for name, fn in (("exits", lambda: exits(st)), ("scan", lambda: scan_and_enter(st, acct, clock) if time.time() - t0 < 35 else None)):
+        for name, fn in (("exits", lambda: exits(st, clock)), ("scan", lambda: scan_and_enter(st, acct, clock) if time.time() - t0 < 35 else None)):
             try:
                 fn(); steps.append(name + " ok")
             except Exception as e:
