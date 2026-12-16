@@ -123,3 +123,8 @@ def filing_docs(index_html):
 def as_obj(x):
     """The model sometimes answers with a bare list instead of {"decisions": [...]}; never let that crash a scan."""
     return {"decisions": x} if isinstance(x, list) else x if isinstance(x, dict) else {}
+
+
+def no_new_buys(pilot_end, today, minutes_to_close, window=60):
+    """Stop buying once the pilot window is over, and in the final hour of its last day (nothing could be sold in time)."""
+    return today > pilot_end or closing_out(pilot_end, today, minutes_to_close, window)
