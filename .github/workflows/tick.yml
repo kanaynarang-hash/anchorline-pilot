@@ -3,8 +3,26 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+permissions:
+  actions: write
+concurrency:
+  group: tick-loop
+  cancel-in-progress: false
 jobs:
-  tick:
+  loop:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
-      - run: curl -fsS --max-time 90 "https://anchorline-pilot-dun.vercel.app/api/tick"
+      - name: Call the system every 4 minutes for about 5h40m
+        run: |
+          end=$((SECONDS+20400))
+          while [ $SECONDS -lt $end ]; do
+            curl -sS --max-time 90 "https://anchorline-pilot-dun.vercel.app/api/tick" || true
+            echo
+            sleep 240
+          done
+      - name: Start the next run so the loop never stops
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run tick.yml --repo "${{ github.repository }}"
