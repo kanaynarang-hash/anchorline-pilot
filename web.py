@@ -33,8 +33,8 @@ def chart(snaps):
         return "<p class=note>Chart appears once the system has recorded a few readings.</p>"
     step = max(1, len(snaps) // 200)
     v = [float(s["equity"]) for s in snaps][::step]
-    lo, hi = min(v + [START]), max(v + [START])
-    span = (hi - lo) or 1
+    lo, hi = min(v + [START]) - 250, max(v + [START]) + 250  # padding keeps a flat line mid-chart
+    span = hi - lo
     pts = " ".join("%.1f,%.1f" % (i * 800 / (len(v) - 1), 150 - (y - lo) / span * 140 - 5) for i, y in enumerate(v))
     base = 150 - (START - lo) / span * 140 - 5
     return ("<svg viewBox='0 0 800 150' style='width:100%%;background:#171a21;border-radius:10px'><line x1=0 x2=800 y1=%.1f y2=%.1f stroke='#333' stroke-dasharray=4 />"
