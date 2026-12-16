@@ -139,26 +139,28 @@ _TICKERS = {}
 
 def sec_filings(seen, limit=3):
     """New 8-K filings by Nasdaq/NYSE companies, shaped like news items. Needs SEC_CONTACT; any failure just means no filings this tick."""
+    t0 = time.time()
+    dl = t0 + 15  # whole filings step, including the ticker list and feed downloads
     try:
         if not _TICKERS:
-            j = json.loads(S.sec_get("https://www.sec.gov/files/company_tickers_exchange.json") or "{}")
+            j = json.loads(S.sec_get("https://www.sec.gov/files/company_tickers_exchange.json", deadline=dl) or "{}")
             f = j.get("fields", [])
             for row in j.get("data", []):
                 r = dict(zip(f, row))
                 if r.get("exchange") in ("Nasdaq", "NYSE"):
                     _TICKERS[int(r["cik"])] = r["ticker"]
-        feed = S.sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom")
-        out, t0 = [], time.time()
+        feed = S.sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom", deadline=dl)
+        out = []
         for f in parse_8k_feed(feed, _TICKERS):
             if "sec-" + f["acc"] in seen:
                 continue
-            if time.time() - t0 > 15:
+            if time.time() > dl:
                 break  # keep the whole tick inside the serverless time limit
             try:
-                main, press = filing_docs(S.sec_get(f["url"]) or "")
-                body = filing_text(S.sec_get("https://www.sec.gov" + main)) if main else ""
+                main, press = filing_docs(S.sec_get(f["url"], deadline=dl) or "")
+                body = filing_text(S.sec_get("https://www.sec.gov" + main, deadline=dl)) if main else ""
                 if press:
-                    body = (body[:500] + " PRESS RELEASE: " + filing_text(S.sec_get("https://www.sec.gov" + press), 900, False)).strip()
+                    body = (body[:500] + " PRESS RELEASE: " + filing_text(S.sec_get("https://www.sec.gov" + press, deadline=dl), 900, False)).strip()
             except Exception:
                 continue  # one unreadable filing must not stop the rest
             if not body:
@@ -174,6 +176,8 @@ def sec_filings(seen, limit=3):
 
 
 def scan_and_enter(st, acct, clock):
+    if no_new_buys(PILOT_END, clock["timestamp"][:10], minutes_to_close(clock)):
+        return  # the pilot is over (or about to be): no point paying to screen news
     start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=18)).strftime("%Y-%m-%dT%H:%M:%SZ")
     news = S.alp("/v1beta1/news?limit=50&sort=desc&start=" + start, data=True).get("news", [])
     seen = {r["id"] for r in S.q("SELECT id FROM seen_news")}
@@ -203,6 +207,8 @@ def scan_and_enter(st, acct, clock):
     pending = float(S.q("SELECT coalesce(sum(notional),0) AS s FROM trades WHERE status='pending'")[0]["s"])
     cash = min(float(acct["cash"]), float(acct.get("non_marginable_buying_power") or acct["cash"])) - pending
     for d in out.get("decisions", []):
+        if not isinstance(d, dict):
+            continue
         n = by_id.get(str(d.get("id")))
         if not n:
             continue
