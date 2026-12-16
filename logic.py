@@ -118,3 +118,8 @@ def filing_docs(index_html):
     main = next((p for p in paths if not is_ex(p)), None)
     press = next((p for p in paths if re.search(r"ex[\-_]?99", p.rsplit("/", 1)[-1], re.I)), None)
     return main, press
+
+
+def as_obj(x):
+    """The model sometimes answers with a bare list instead of {"decisions": [...]}; never let that crash a scan."""
+    return {"decisions": x} if isinstance(x, list) else x if isinstance(x, dict) else {}
