@@ -1,7 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import datetime as dt
-from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out
+from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text
 
 
 def test_clamp_never_exceeds_pilot_rules():
@@ -80,3 +80,36 @@ def test_everything_is_closed_out_in_the_last_45_minutes_of_the_final_day_only()
     assert closing_out("2026-12-18", "2026-12-18", 40)
     assert not closing_out("2026-12-18", "2026-12-18", 120)
     assert not closing_out("2026-12-18", "2026-12-17", 10)
+
+
+SAMPLE_FEED = """<?xml version="1.0" encoding="ISO-8859-1" ?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Latest Filings</title>
+<entry><title>8-K - Acme Corp (0000123456) (Filer)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/123456/000012345626000007/0000123456-26-000007-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-12-16 &lt;b&gt;AccNo:&lt;/b&gt; 0000123456-26-000007 &lt;b&gt;Size:&lt;/b&gt; 120 KB&lt;br&gt;Item 2.02: Results of Operations and Financial Condition&lt;br&gt;Item 9.01: Financial Statements and Exhibits</summary>
+<updated>2026-12-16T08:05:11-05:00</updated><id>urn:tag:sec.gov,2008:accession-number=0000123456-26-000007</id></entry>
+<entry><title>8-K - Tiny Unlisted LLC (0000999999) (Filer)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/999999/000099999926000001/0000999999-26-000001-index.htm"/>
+<summary type="html"> &lt;b&gt;AccNo:&lt;/b&gt; 0000999999-26-000001&lt;br&gt;Item 8.01: Other Events</summary>
+<updated>2026-12-16T08:06:00-05:00</updated><id>urn:tag:sec.gov,2008:accession-number=0000999999-26-000001</id></entry>
+<entry><title>8-K - Acme Corp (0000123456) (Subject)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/123456/000012345626000007/0000123456-26-000007-index.htm"/>
+<summary type="html">&lt;b&gt;AccNo:&lt;/b&gt; 0000123456-26-000007&lt;br&gt;Item 2.02: Results</summary><updated>2026-12-16T08:05:11-05:00</updated><id>x</id></entry>
+</feed>"""
+
+
+def test_feed_keeps_listed_companies_once_with_items_and_link():
+    got = parse_8k_feed(SAMPLE_FEED, {123456: "ACME"})
+    assert len(got) == 1 and got[0]["symbol"] == "ACME" and got[0]["acc"] == "0000123456-26-000007"
+    assert got[0]["items"] == ["2.02", "9.01"] and got[0]["url"].endswith("-index.htm")
+
+
+def test_feed_survives_garbage():
+    assert parse_8k_feed("<html>blocked</html>", {1: "X"}) == []
+
+
+def test_filing_text_starts_at_the_first_item():
+    html = "<html><body><p>UNITED STATES SEC FORM 8-K</p><p>Item 2.02 Results of Operations.</p><p>Revenue rose 12% to $4.1 billion.</p></body></html>"
+    t = filing_text(html)
+    assert t.startswith("Item 2.02") and "Revenue rose 12%" in t and "<p>" not in t
+    assert filing_text("<p>nothing here</p>") == ""
