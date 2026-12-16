@@ -1,7 +1,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import datetime as dt
-from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text, filing_docs
+from logic import clamp_changes, update_trust, size_order, sender_ok, exit_reason, clamp01, closing_out, parse_8k_feed, filing_text, filing_docs, as_obj
 
 
 def test_clamp_never_exceeds_pilot_rules():
@@ -128,3 +128,9 @@ def test_filing_page_links_split_into_main_document_and_press_release():
     main, press = filing_docs(page)
     assert main.endswith("tm1_8k.htm") and press.endswith("tm1_ex99-1.htm")
     assert filing_docs("<p>none</p>") == (None, None)
+
+
+def test_model_reply_that_is_a_bare_list_still_reads_as_decisions():
+    assert as_obj([{"id": "1"}]) == {"decisions": [{"id": "1"}]}
+    assert as_obj({"decisions": []}) == {"decisions": []}
+    assert as_obj("oops") == {}
