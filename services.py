@@ -52,7 +52,7 @@ def _http(url, headers=None, body=None, method=None, timeout=30, tries=8):
         time.sleep(0.5)
 
 
-def sec_get(url, tries=4):
+def sec_get(url, tries=6):
     """Text from sec.gov. The SEC blocks callers that do not name a contact, so it is read from SEC_CONTACT; unset -> None (filings off)."""
     who = os.environ.get("SEC_CONTACT")
     if not who:
@@ -65,7 +65,7 @@ def sec_get(url, tries=4):
         except (http.client.IncompleteRead, urllib.error.URLError, TimeoutError, ConnectionError):
             if i == tries - 1:
                 raise
-            time.sleep(0.5)
+            time.sleep(1 + i)  # SEC drops connections that come too fast
 
 
 def alp(path, body=None, method=None, data=False, tries=8):
