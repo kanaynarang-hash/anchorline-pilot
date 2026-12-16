@@ -81,8 +81,15 @@ def chart(snaps):
 
 def load():
     acct = S.alp("/v2/account")
+    trades = S.q("SELECT * FROM trades ORDER BY id DESC")
+    try:  # current gain on open positions; if Alpaca is slow the page still loads without it
+        now = {p["symbol"]: float(p["unrealized_plpc"]) for p in S.alp("/v2/positions", tries=2)}
+    except Exception:
+        now = {}
+    for t in trades:
+        t["live"] = now.get(t["symbol"]) if t["status"] in ("open", "closing") else None
     return {"acct": acct, "eq": float(acct["equity"]), "cash": float(acct["cash"]),
-            "trades": S.q("SELECT * FROM trades ORDER BY id DESC"), "snaps": S.q("SELECT equity FROM snap ORDER BY ts")}
+            "trades": trades, "snaps": S.q("SELECT equity FROM snap ORDER BY ts")}
 
 
 def tiles(items, hero=None):
@@ -99,14 +106,18 @@ def stats(d):
 
 
 def tone(t):
-    return "gain" if (t["ret"] or 0) > 0 else "loss" if (t["ret"] or 0) < 0 else ""
+    r = t["ret"] if t["ret"] is not None else t.get("live") or 0
+    return "gain" if r > 0 else "loss" if r < 0 else ""
 
 
 def pin(t, share=None, full=True):
     amt = (t["notional"] or 0) * (share or 1)
-    res = pct(t["ret"]) if t["ret"] is not None else "Open since %s" % e(t["entry_day"])
+    since = "Open since %s" % e(t["entry_day"])
+    res = pct(t["ret"]) if t["ret"] is not None else (pct(t["live"]) + " so far") if t.get("live") is not None else since
     href = t["news_url"] if str(t["news_url"]).startswith("http") else "#"
     chips = '<span class=chip>$%.0f%s</span>' % (amt, "" if share else " bought")
+    if t["ret"] is None and t.get("live") is not None:
+        chips += '<span class=chip>%s</span>' % since
     if t["exit_reason"]:
         chips += '<span class=chip>Sold: %s</span>' % e(t["exit_reason"])
     if t["status"] in ("pending", "closing"):
