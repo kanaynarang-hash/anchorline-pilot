@@ -16,7 +16,7 @@ p = api("GET", "/v9/projects/" + NAME)
 if "error" in p: p = api("POST", "/v11/projects", {"name": NAME})
 if "error" in p: sys.exit(p)
 print("project", p["id"])
-keys = ["ALPACA_KEY", "ALPACA_SECRET", "ALPACA_BASE_URL", "OPENROUTER_KEY", "GMAIL_USER", "GMAIL_APP_PASSWORD", "REPORT_TO", "DATABASE_URL"]
+keys = ["ALPACA_KEY", "ALPACA_SECRET", "ALPACA_BASE_URL", "OPENROUTER_KEY", "GMAIL_USER", "GMAIL_APP_PASSWORD", "REPORT_TO", "DATABASE_URL"] + (["SEC_CONTACT"] if env.get("SEC_CONTACT") else [])
 r = api("POST", "/v10/projects/%s/env?upsert=true" % p["id"], [{"key": k, "value": env[k], "type": "encrypted", "target": ["production", "preview"]} for k in keys])
 print("env:", "ok" if "error" not in r else r)
 files = []
