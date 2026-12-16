@@ -51,7 +51,8 @@ def sender_ok(from_header, auth_results):
     school = r"(?:[\w-]+\.)*mesaschool\.co\b"
     dkim = re.search(r"dkim=pass[^;]*header\.(?:i|d)=@?" + school, a)
     dmarc = re.search(r"dmarc=pass[^;]*header\.from=" + school, a)
-    return bool(dkim or dmarc)
+    spf = re.search(r"spf=pass[^;]*smtp\.mailfrom=[^;\s]*" + school, a)
+    return bool(dkim or dmarc or spf)
 
 
 def clamp01(x):
@@ -72,3 +73,8 @@ def exit_reason(entry_day, today, trading_days, max_hold_days, unrealized):
         return "take profit"
     held = len([d for d in trading_days if entry_day < d <= today])
     return "time limit" if held >= max(1, max_hold_days - 1) else None
+
+
+def closing_out(pilot_end, today, minutes_to_close, window=45):
+    """On the last pilot day, sell everything near the close so every trade is completed before the pilot ends."""
+    return today == pilot_end and minutes_to_close <= window
