@@ -5,7 +5,7 @@ import re
 import time
 
 import services as S
-from logic import SENDER, clamp01, clamp_changes, closing_out, exit_reason, filing_text, parse_8k_feed, sender_ok, size_order, update_trust
+from logic import SENDER, clamp01, clamp_changes, closing_out, exit_reason, filing_docs, filing_text, parse_8k_feed, sender_ok, size_order, update_trust
 
 DEFAULTS = {"max_position_pct": 0.10, "max_hold_days": 3, "min_confidence": 0.65, "max_daily_trades": 8,
             "halt_new_buys": False, "excluded_symbols": [], "notes": []}
@@ -136,7 +136,7 @@ def exits(st, clock):
 _TICKERS = {}
 
 
-def sec_filings(seen, limit=4):
+def sec_filings(seen, limit=3):
     """New 8-K filings by Nasdaq/NYSE companies, shaped like news items. Needs SEC_CONTACT; any failure just means no filings this tick."""
     try:
         if not _TICKERS:
@@ -147,13 +147,19 @@ def sec_filings(seen, limit=4):
                 if r.get("exchange") in ("Nasdaq", "NYSE"):
                     _TICKERS[int(r["cik"])] = r["ticker"]
         feed = S.sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom")
-        out = []
+        out, t0 = [], time.time()
         for f in parse_8k_feed(feed, _TICKERS):
             if "sec-" + f["acc"] in seen:
                 continue
-            idx = S.sec_get(f["url"]) or ""
-            doc = [h for h in re.findall(r'href="(/Archives/edgar/data/[^"]+\.htm)"', idx) if "-index" not in h][:1]
-            body = filing_text(S.sec_get("https://www.sec.gov" + doc[0])) if doc else ""
+            if time.time() - t0 > 15:
+                break  # keep the whole tick inside the serverless time limit
+            try:
+                main, press = filing_docs(S.sec_get(f["url"]) or "")
+                body = filing_text(S.sec_get("https://www.sec.gov" + main)) if main else ""
+                if press:
+                    body = (body[:500] + " PRESS RELEASE: " + filing_text(S.sec_get("https://www.sec.gov" + press), 900, False)).strip()
+            except Exception:
+                continue  # one unreadable filing must not stop the rest
             if not body:
                 continue  # no readable text, nothing checkable to base a trade on
             out.append({"id": "sec-" + f["acc"], "source": "sec-8k", "symbols": [f["symbol"]], "url": f["url"], "created_at": f["time"],
@@ -170,7 +176,7 @@ def scan_and_enter(st, acct, clock):
     start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=18)).strftime("%Y-%m-%dT%H:%M:%SZ")
     news = S.alp("/v1beta1/news?limit=50&sort=desc&start=" + start, data=True).get("news", [])
     seen = {r["id"] for r in S.q("SELECT id FROM seen_news")}
-    fresh = [n for n in news if str(n["id"]) not in seen and 1 <= len(n.get("symbols", [])) <= 2][:NEWS_BATCH - 4]
+    fresh = [n for n in news if str(n["id"]) not in seen and 1 <= len(n.get("symbols", [])) <= 2][:NEWS_BATCH - 3]
     fresh += sec_filings(seen)
     if not fresh:
         return
