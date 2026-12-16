@@ -48,10 +48,10 @@ def sender_ok(from_header, auth_results):
     if addr != SENDER:
         return False
     a = (auth_results or "").lower()
-    school = r"(?:[\w-]+\.)*mesaschool\.co\b"
-    dkim = re.search(r"dkim=pass[^;]*header\.(?:i|d)=@?" + school, a)
-    dmarc = re.search(r"dmarc=pass[^;]*header\.from=" + school, a)
-    spf = re.search(r"spf=pass[^;]*smtp\.mailfrom=[^;\s]*" + school, a)
+    school = r"(?:[\w-]+\.)*mesaschool\.co(?![\w.-])"  # whole domain: not mesaschool.co.evil.com, not notmesaschool.co
+    dkim = re.search(r"dkim=pass[^;]*?header\.(?:i|d)=(?:[\w.+-]+@|@)?" + school, a)
+    dmarc = re.search(r"dmarc=pass[^;]*?header\.from=" + school, a)
+    spf = re.search(r"spf=pass[^;]*?smtp\.mailfrom=(?:[^;\s@]*@)?" + school, a)
     return bool(dkim or dmarc or spf)
 
 
@@ -77,7 +77,7 @@ def exit_reason(entry_day, today, trading_days, max_hold_days, unrealized):
 
 def closing_out(pilot_end, today, minutes_to_close, window=45):
     """On the last pilot day, sell everything near the close so every trade is completed before the pilot ends."""
-    return today == pilot_end and minutes_to_close <= window
+    return today > pilot_end or (today == pilot_end and minutes_to_close <= window)
 
 
 def parse_8k_feed(xml_text, tickers):
