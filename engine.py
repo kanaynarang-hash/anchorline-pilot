@@ -5,10 +5,11 @@ import re
 import time
 
 import services as S
-from logic import SENDER, clamp01, clamp_changes, closing_out, exit_reason, filing_docs, filing_text, parse_8k_feed, sender_ok, size_order, update_trust
+from logic import SENDER, clamp01, clamp_changes, closing_out, exit_reason, no_new_buys, filing_docs, filing_text, parse_8k_feed, sender_ok, size_order, update_trust
 
 DEFAULTS = {"max_position_pct": 0.10, "max_hold_days": 3, "min_confidence": 0.65, "max_daily_trades": 8,
             "halt_new_buys": False, "excluded_symbols": [], "notes": []}
+FINAL_REPORT_DAY = "2026-12-19"   # Saturday IST: wrap-up of the last US session (18 Dec), which ends after midnight IST
 PILOT_END = "2026-12-18"   # last day of the test window (US date)
 BASE_PCT = 0.05        # a full-confidence idea gets 5% of equity; the 10% cap is a ceiling, not a target
 NEWS_BATCH = 12        # articles judged per tick (cost + time cap)
@@ -207,7 +208,7 @@ def scan_and_enter(st, acct, clock):
             continue
         verdict, why = "skip", (str(d.get("skip_reason") or "no concrete catalyst"))[:300]
         try:
-            if d.get("trade") and not st["halt_new_buys"] and not closing_out(PILOT_END, clock["timestamp"][:10], minutes_to_close(clock), 60):
+            if d.get("trade") and not st["halt_new_buys"] and not no_new_buys(PILOT_END, clock["timestamp"][:10], minutes_to_close(clock)):
                 sym = str(d.get("symbol", "")).upper()
                 key = "%s|%s" % (n.get("source"), d.get("event_type", "other"))
                 conf = clamp01(d.get("confidence"))
@@ -252,19 +253,20 @@ def scan_and_enter(st, acct, clock):
 # ---------- daily report ----------
 def build_report(acct):
     day = today_ist().isoformat()
-    opened = S.q("SELECT * FROM trades WHERE entry_ts >= $1 ORDER BY id", (S.now()[:10],))
-    closed = S.q("SELECT * FROM trades WHERE status='closed' ORDER BY exit_ts DESC LIMIT 10")
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)).isoformat()  # the last US session, which ended after midnight IST
+    opened = S.q("SELECT * FROM trades WHERE entry_ts >= $1 AND status <> 'failed' ORDER BY id", (since,))
+    closed = S.q("SELECT * FROM trades WHERE status='closed' AND exit_ts >= $1 ORDER BY exit_ts DESC LIMIT 10", (since,))
     openp = S.q("SELECT * FROM trades WHERE status IN ('open','closing','pending') ORDER BY id")
-    skips = S.q("SELECT headline, why FROM seen_news WHERE decision='skip' AND ts >= $1 ORDER BY ts DESC LIMIT 5", (S.now()[:10],))
-    spend = S.q("SELECT coalesce(sum(usd),0) AS u FROM costs WHERE day=$1", (day,))[0]["u"]
+    skips = S.q("SELECT headline, why FROM seen_news WHERE decision='skip' AND ts >= $1 ORDER BY ts DESC LIMIT 5", (since,))
+    spend = S.q("SELECT coalesce(sum(usd),0) AS u FROM costs WHERE ts >= $1", (since,))[0]["u"]
     eq = float(acct["equity"])
     L = ["Anchorline Capital pilot: daily report for %s (IST)" % day, "",
          "Portfolio: $%.2f (%+.2f%% since start), cash $%.2f" % (eq, (eq / 100000 - 1) * 100, float(acct["cash"])), ""]
-    L.append("Bought recently:" if opened else "No new positions were opened today.")
+    L.append("Bought in the last 24 hours:" if opened else "No new positions were opened in the last 24 hours.")
     for t in opened:
         L.append("- %s $%.0f: %s\n  Why: %s\n  Source: %s" % (t["symbol"], t["notional"], t["headline"], t["reason"], t["news_url"]))
     if closed:
-        L += ["", "Recently closed:"] + ["- %s %+.2f%% (%s)" % (t["symbol"], (t["ret"] or 0) * 100, t["exit_reason"]) for t in closed]
+        L += ["", "Sold in the last 24 hours:"] + ["- %s %+.2f%% (%s)" % (t["symbol"], (t["ret"] or 0) * 100, t["exit_reason"]) for t in closed]
     if openp:
         L += ["", "Still open: " + ", ".join("%s (since %s)" % (t["symbol"], t["entry_day"]) for t in openp)]
     if not opened and not skips:
@@ -274,13 +276,13 @@ def build_report(acct):
     ov = S.cfg().get("overrides", {})
     if ov:
         L += ["", "Conditions currently in force from Karthik: " + json.dumps(ov)]
-    L += ["", "Cost of running the system today: $%.4f" % float(spend), "Dashboard shows every trade and reason."]
+    L += ["", "Cost of running the system in the last 24 hours: $%.4f" % float(spend), "Dashboard shows every trade and reason."]
     return "\n".join(L)
 
 
 def maybe_report(acct):
     now_ist = dt.datetime.now(S.IST)
-    if now_ist.weekday() >= 5 or now_ist.hour < 18 or S.cfg().get("last_report") == now_ist.date().isoformat():
+    if (now_ist.weekday() >= 5 and now_ist.date().isoformat() != FINAL_REPORT_DAY) or now_ist.hour < 18 or S.cfg().get("last_report") == now_ist.date().isoformat():
         return
     S.set_cfg("last_report", now_ist.date().isoformat())
     try:
