@@ -97,9 +97,24 @@ def parse_8k_feed(xml_text, tickers):
     return out
 
 
-def filing_text(html_text, limit=1500):
-    """Plain text of a filing body, starting at its first 'Item x.xx' (skips the boilerplate cover page)."""
+def filing_text(html_text, limit=1500, require_item=True):
+    """Plain text of a filing, starting at its first 'Item x.xx' (skips the boilerplate cover page).
+    A press release (require_item=False) has no such heading, so its text starts at the top."""
     import html as _h
-    t = _h.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_text or "")))
+    t = _h.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html_text or ""))).strip()
     m = re.search(r"Item\s+\d\.\d{2}", t)
-    return t[m.start():m.start() + limit].strip() if m else ""
+    if m:
+        return t[m.start():m.start() + limit].strip()
+    return "" if require_item else t[:limit]
+
+
+def filing_docs(index_html):
+    """From an EDGAR filing page: (main 8-K document path, press-release exhibit 99 path), either may be None."""
+    paths = []
+    for p in re.findall(r"(/Archives/edgar/data/[^\"'<>\s]+?\.htm)", index_html or ""):
+        if "-index" not in p and p not in paths:
+            paths.append(p)
+    is_ex = lambda p: re.search(r"(^|[_\-/])d?ex[\-_]?\d", p.rsplit("/", 1)[-1], re.I)
+    main = next((p for p in paths if not is_ex(p)), None)
+    press = next((p for p in paths if re.search(r"ex[\-_]?99", p.rsplit("/", 1)[-1], re.I)), None)
+    return main, press
